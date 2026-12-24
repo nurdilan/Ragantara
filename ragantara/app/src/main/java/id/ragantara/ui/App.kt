@@ -1,0 +1,166 @@
+package id.ragantara.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import android.content.Context
+import id.ragantara.Api
+import id.ragantara.ApiError
+import id.ragantara.track.Phase
+import id.ragantara.track.Recorder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import id.ragantara.R
+import id.ragantara.Store
+import id.ragantara.ui.theme.PrimaryButton
+
+@Composable
+fun App(context: Context, api: Api) {
+    var user by remember { mutableStateOf(if (api.configured) api.userId else "local") }
+    val owner = user ?: "none"
+    val store = remember(owner) { Store(context, owner) }
+    var name by remember(owner) { mutableStateOf(if (api.configured) api.name.takeIf { user != null } else store.name) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var version by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    val activities = remember(owner, version) { store.list() }
+    val pending = if (api.configured) activities.count { !store.synced(it.id) } else 0
+
+    // jalankan panggilan jaringan; kegagalan ditampilkan, data lokal tetap aman
+    fun network(failed: Int, block: () -> Unit, done: () -> Unit) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching(block).isSuccess }
+            error = if (ok) null else failed
+            if (api.configured && api.userId == null) user = null
+            if (ok) done()
+        }
+    }
+    fun sync() {
+        if (!api.configured || user == null) return
+        network(R.string.not_sent, {
+            store.list().filter { !store.synced(it.id) }.forEach { api.upload(it); store.markSynced(it.id) }
+        }) { version++ }
+    }
+    LaunchedEffect(owner) { sync() }
+
+    val tabs = listOf(
+        R.string.home to Icons.Filled.Home, R.string.maps to Icons.Filled.Place,
+        R.string.record to Icons.Filled.PlayArrow, R.string.groups to Icons.Filled.Face,
+        R.string.you to Icons.Filled.Person)
+
+    Scaffold(bottomBar = {
+        if (name != null) NavigationBar {
+            tabs.forEachIndexed { i, (label, icon) ->
+                NavigationBarItem(selected = tab == i, onClick = { tab = i; openId = null },
+                    icon = { Icon(icon, null) }, label = { Text(stringResource(label)) })
+            }
+        }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (name != null) {
+                error?.let { Text(stringResource(it), Modifier.padding(horizontal = 24.dp)) }
+                if (pending > 0) TextButton(::sync, Modifier.padding(horizontal = 12.dp)) {
+                    Text(stringResource(R.string.send_now, pending))
+                }
+            }
+            val open = activities.find { it.id == openId }
+            when {
+                name == null && api.configured -> SignIn(api) { user = api.userId }
+                name == null -> LocalSignUp { store.name = it; name = it }
+                open != null -> {
+                    BackHandler { openId = null }
+                    Detail(open, onBack = { openId = null }) {
+                        network(R.string.delete_failed, { if (api.configured) api.delete(open.id) }) {
+                            store.delete(open.id); openId = null; version++
+                        }
+                    }
+                }
+                tab == 0 -> Feed(activities, onRecord = { tab = 2 }) { openId = it }
+                tab == 2 -> Record { a -> store.save(a); version++; openId = a.id; tab = 0; sync() }
+                tab == 4 -> You(name!!, activities,
+                    onSignOut = if (api.configured) ({
+                        // rekaman yang belum disimpan tidak boleh terbawa ke akun lain
+                        if (Recorder.state.value.phase != Phase.IDLE) error = R.string.finish_first
+                        else { api.signOut(); user = null; tab = 0 }
+                    }) else null,
+                    onDeleteAccount = {
+                        network(R.string.delete_failed, { api.deleteAccount() }) { store.wipe(); user = null; tab = 0 }
+                    })
+                else -> Box(Modifier.padding(32.dp)) { Text(stringResource(R.string.soon)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalSignUp(onDone: (String) -> Unit) {
+    var value by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("RAGANTARA", style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.local_account))
+        OutlinedTextField(value, { value = it.take(80) }, Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.name)) }, singleLine = true)
+        PrimaryButton(stringResource(R.string.start), { onDone(value.trim()) },
+            Modifier.fillMaxWidth(), enabled = value.isNotBlank())
+    }
+}
+
+@Composable
+private fun SignIn(api: Api, onSignedIn: () -> Unit) {
+    var register by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<Int?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val valid = email.contains('@') && password.length >= 8 && (!register || name.isNotBlank())
+
+    fun submit() {
+        busy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (register) api.signUp(name.trim(), email.trim(), password)
+                    else { api.signIn(email.trim(), password); true }
+                }
+            }
+            busy = false
+            result.onSuccess { signedIn ->
+                if (signedIn) onSignedIn() else { message = R.string.check_email; register = false }
+            }.onFailure { message = if (it is ApiError) R.string.auth_failed else R.string.offline }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("RAGANTARA", style = MaterialTheme.typography.headlineMedium)
+        if (register) OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.name)) }, singleLine = true)
+        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(),
+            label = { Text("Email") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.password)) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            visualTransformation = PasswordVisualTransformation())
+        message?.let { Text(stringResource(it)) }
+        PrimaryButton(stringResource(if (register) R.string.sign_up else R.string.sign_in), ::submit,
+            Modifier.fillMaxWidth(), enabled = valid, loading = busy)
+        TextButton({ register = !register; message = null }) {
+            Text(stringResource(if (register) R.string.have_account else R.string.no_account))
+        }
+    }
+}
