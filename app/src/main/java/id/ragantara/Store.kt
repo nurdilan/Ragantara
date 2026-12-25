@@ -29,6 +29,19 @@ class Store(private val context: Context, owner: String) {
         get() = prefs.getString("name", null)
         set(v) { prefs.edit().putString("name", v).apply() }
 
+    var defaultVisibility: String
+        get() = prefs.getString("visibility", "followers")!!
+        set(v) { prefs.edit().putString("visibility", v).apply() }
+
+    private val zoneFile = File(context.filesDir, "zones-$owner.csv")
+
+    var zones: List<Zone>
+        get() = if (!zoneFile.exists()) emptyList() else zoneFile.readLines().mapNotNull {
+            val f = it.split(',')
+            if (f.size != 4) null else Zone(f[0], f[1].toDouble(), f[2].toDouble(), f[3].toInt())
+        }
+        set(v) { zoneFile.writeText(v.joinToString("\n") { "${it.id},${it.lat},${it.lng},${it.radiusM}" }) }
+
     fun save(a: Activity) {
         val json = JSONObject()
             .put("id", a.id).put("sport", a.sport).put("title", a.title)
@@ -58,5 +71,5 @@ class Store(private val context: Context, owner: String) {
 
     fun synced(id: String) = File(dir, "$id.synced").exists()
     fun markSynced(id: String) { File(dir, "$id.synced").createNewFile() }
-    fun wipe() { dir.deleteRecursively() }
+    fun wipe() { dir.deleteRecursively(); zoneFile.delete() }
 }

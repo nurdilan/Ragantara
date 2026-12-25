@@ -16,6 +16,7 @@ import id.ragantara.Api
 import id.ragantara.ApiError
 import id.ragantara.track.Phase
 import id.ragantara.track.Recorder
+import id.ragantara.track.Zone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +35,8 @@ fun App(context: Context, api: Api) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
+    var privacy by rememberSaveable { mutableStateOf(false) }
+    var zones by remember(owner) { mutableStateOf(store.zones) }
     var error by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val activities = remember(owner, version) { store.list() }
@@ -54,7 +57,12 @@ fun App(context: Context, api: Api) {
             store.list().filter { !store.synced(it.id) }.forEach { api.upload(it); store.markSynced(it.id) }
         }) { version++ }
     }
-    LaunchedEffect(owner) { sync() }
+    fun loadZones() {
+        if (!api.configured || user == null) return
+        var fresh = emptyList<Zone>()
+        network(R.string.privacy_failed, { fresh = api.zones(); api.publish(null) }) { zones = fresh; store.zones = fresh }
+    }
+    LaunchedEffect(owner) { sync(); loadZones() }
 
     val tabs = listOf(
         R.string.home to Icons.Filled.Home, R.string.maps to Icons.Filled.Place,
@@ -64,7 +72,7 @@ fun App(context: Context, api: Api) {
     Scaffold(bottomBar = {
         if (name != null) NavigationBar {
             tabs.forEachIndexed { i, (label, icon) ->
-                NavigationBarItem(selected = tab == i, onClick = { tab = i; openId = null },
+                NavigationBarItem(selected = tab == i, onClick = { tab = i; openId = null; privacy = false },
                     icon = { Icon(icon, null) }, label = { Text(stringResource(label)) })
             }
         }
@@ -82,15 +90,34 @@ fun App(context: Context, api: Api) {
                 name == null -> LocalSignUp { store.name = it; name = it }
                 open != null -> {
                     BackHandler { openId = null }
-                    Detail(open, onBack = { openId = null }) {
+                    Detail(open, zones, onBack = { openId = null }, onVisibility = { value ->
+                        network(R.string.privacy_failed, {
+                            if (api.configured && store.synced(open.id)) api.setVisibility(open.id, value)
+                        }) { store.save(open.copy(visibility = value)); version++ }
+                    }) {
                         network(R.string.delete_failed, { if (api.configured) api.delete(open.id) }) {
                             store.delete(open.id); openId = null; version++
                         }
                     }
                 }
                 tab == 0 -> Feed(activities, onRecord = { tab = 2 }) { openId = it }
-                tab == 2 -> Record { a -> store.save(a); version++; openId = a.id; tab = 0; sync() }
-                tab == 4 -> You(name!!, activities,
+                tab == 2 -> Record(store.defaultVisibility) { a -> store.save(a); version++; openId = a.id; tab = 0; sync() }
+                tab == 4 && privacy -> {
+                    BackHandler { privacy = false }
+                    Privacy(zones, store.defaultVisibility, onBack = { privacy = false },
+                        onDefault = { store.defaultVisibility = it },
+                        onAdd = { zone ->
+                            network(R.string.privacy_failed, {
+                                if (api.configured) { api.addZone(zone); api.publish(null) }
+                            }) { zones = zones + zone; store.zones = zones }
+                        },
+                        onRemove = { zone ->
+                            network(R.string.privacy_failed, {
+                                if (api.configured) { api.deleteZone(zone.id); api.publish(null) }
+                            }) { zones = zones - zone; store.zones = zones }
+                        })
+                }
+                tab == 4 -> You(name!!, activities, onPrivacy = { privacy = true },
                     onSignOut = if (api.configured) ({
                         // rekaman yang belum disimpan tidak boleh terbawa ke akun lain
                         if (Recorder.state.value.phase != Phase.IDLE) error = R.string.finish_first

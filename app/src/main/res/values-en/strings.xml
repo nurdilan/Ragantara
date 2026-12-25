@@ -59,4 +59,18 @@
     <string name="no_route_warning">No route yet. This activity will be saved without one.</string>
     <string name="map_credit">OpenFreeMap © OpenMapTiles © OpenStreetMap</string>
     <string name="map_offline">Map couldn’t load.</string>
+    <string name="privacy">Privacy</string>
+    <string name="privacy_failed">Privacy change isn’t saved on the server. Try again when online.</string>
+    <string name="view_as_others">View as others</string>
+    <string name="route_hidden">The whole route is hidden from others.</string>
+    <string name="who_can_see">Who can see this</string>
+    <string name="default_visibility">Default for new activities</string>
+    <string name="zones">Privacy zones</string>
+    <string name="zones_help">The first and last %1$d m of a route are always hidden. Add a zone for home or work while you are there.</string>
+    <string name="zone_row">%1$d m around %2$.4f, %3$.4f</string>
+    <string name="add_zone">Make this spot a privacy zone</string>
+    <string name="radius_200">200 m</string>
+    <string name="radius_500">500 m</string>
+    <string name="radius_1000">1 km</string>
+    <string name="location_weak">Location isn’t accurate yet. Try near a window or outdoors.</string>
 </resources>

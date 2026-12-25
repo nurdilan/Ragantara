@@ -59,4 +59,18 @@
     <string name="no_route_warning">Rute belum terekam. Aktivitas akan disimpan tanpa rute.</string>
     <string name="map_credit">OpenFreeMap © OpenMapTiles © OpenStreetMap</string>
     <string name="map_offline">Peta tidak bisa dimuat.</string>
+    <string name="privacy">Privasi</string>
+    <string name="privacy_failed">Pengaturan privasi belum tersimpan di server. Coba lagi saat online.</string>
+    <string name="view_as_others">Lihat seperti orang lain</string>
+    <string name="route_hidden">Seluruh rute tersembunyi dari orang lain.</string>
+    <string name="who_can_see">Siapa yang boleh melihat</string>
+    <string name="default_visibility">Bawaan untuk aktivitas baru</string>
+    <string name="zones">Zona privasi</string>
+    <string name="zones_help">Awal dan akhir rute selalu disembunyikan sejauh %1$d m. Tambahkan zona untuk rumah atau kantor, saat Anda berada di sana.</string>
+    <string name="zone_row">%1$d m di sekitar %2$.4f, %3$.4f</string>
+    <string name="add_zone">Jadikan lokasi ini zona privasi</string>
+    <string name="radius_200">200 m</string>
+    <string name="radius_500">500 m</string>
+    <string name="radius_1000">1 km</string>
+    <string name="location_weak">Lokasi belum akurat. Coba di dekat jendela atau di luar.</string>
 </resources>

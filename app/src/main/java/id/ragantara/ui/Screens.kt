@@ -82,7 +82,7 @@ fun Feed(activities: List<Activity>, onRecord: () -> Unit, onOpen: (String) -> U
 }
 
 @Composable
-fun Record(onSave: (Activity) -> Unit) {
+fun Record(defaultVisibility: String, onSave: (Activity) -> Unit) {
     val context = LocalContext.current
     val session by Recorder.state.collectAsState()
     var sport by rememberSaveable { mutableStateOf("run") }
@@ -111,7 +111,7 @@ fun Record(onSave: (Activity) -> Unit) {
     }
 
     if (finishing) {
-        SaveForm(session, onBack = { finishing = false }, onDiscard = { Recorder.clear(); finishing = false }) {
+        SaveForm(session, defaultVisibility, onBack = { finishing = false }, onDiscard = { Recorder.clear(); finishing = false }) {
             onSave(it); Recorder.clear(); finishing = false
         }
         return
@@ -197,11 +197,11 @@ private fun listen(client: FusedLocationProviderClient, callback: LocationCallba
 }
 
 @Composable
-private fun SaveForm(s: Session, onBack: () -> Unit, onDiscard: () -> Unit, onSave: (Activity) -> Unit) {
+private fun SaveForm(s: Session, initial: String, onBack: () -> Unit, onDiscard: () -> Unit, onSave: (Activity) -> Unit) {
     val fallback = stringResource(R.string.default_title)
     var title by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
-    var visibility by rememberSaveable { mutableStateOf("followers") }
+    var visibility by rememberSaveable { mutableStateOf(initial) }
     var confirm by rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onBack)
     Page {
@@ -228,14 +228,21 @@ private fun Confirm(text: String, action: String, onCancel: () -> Unit, onYes: (
     dismissButton = { TextButton(onCancel) { Text(stringResource(R.string.cancel)) } })
 
 @Composable
-fun Detail(a: Activity, onBack: () -> Unit, onDelete: () -> Unit) {
+fun Detail(a: Activity, zones: List<Zone>, onBack: () -> Unit, onVisibility: (String) -> Unit, onDelete: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
+    var asOthers by rememberSaveable { mutableStateOf(false) }
+    val shown = remember(a.points, zones, asOthers) { if (asOthers) publicRoute(a.points, zones) else a.points }
     Page {
         TextButton(onBack) { Text(stringResource(R.string.back)) }
         Text(a.title, style = MaterialTheme.typography.headlineMedium)
         if (a.description.isNotEmpty()) Text(a.description)
-        if (a.points.size < 2) Text(stringResource(R.string.no_route))
-        else RouteMap(a.points, null, follow = false, Modifier.fillMaxWidth().height(280.dp)) { RouteShape(a.points) }
+        if (shown.size < 2) Text(stringResource(if (asOthers) R.string.route_hidden else R.string.no_route))
+        else key(asOthers) {
+            RouteMap(shown, null, follow = false, Modifier.fillMaxWidth().height(280.dp)) { RouteShape(shown) }
+        }
+        if (a.points.size > 1) FilterChip(asOthers, { asOthers = !asOthers }, { Text(stringResource(R.string.view_as_others)) })
+        Text(stringResource(R.string.who_can_see), style = MaterialTheme.typography.labelMedium)
+        Choices(visibilities, a.visibility, onVisibility)
         StatBlock(stringResource(R.string.distance), km(a.distanceM), large = true)
         StatBlock(stringResource(R.string.time), clock(a.movingMs))
         StatBlock(stringResource(R.string.pace), pace(a.movingMs, a.distanceM))
@@ -264,12 +271,13 @@ private fun RouteShape(points: List<Point>) {
 }
 
 @Composable
-fun You(name: String, activities: List<Activity>, onSignOut: (() -> Unit)?, onDeleteAccount: () -> Unit) {
+fun You(name: String, activities: List<Activity>, onPrivacy: () -> Unit, onSignOut: (() -> Unit)?, onDeleteAccount: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     Page {
         Text(name, style = MaterialTheme.typography.headlineMedium)
         StatBlock(stringResource(R.string.count), activities.size.toString())
         StatBlock(stringResource(R.string.distance), km(activities.sumOf { it.distanceM }), large = true)
+        OutlinedButton(onPrivacy) { Text(stringResource(R.string.privacy)) }
         if (onSignOut != null) {
             TextButton(onSignOut) { Text(stringResource(R.string.sign_out)) }
             TextButton({ confirm = true }) {
@@ -279,4 +287,55 @@ fun You(name: String, activities: List<Activity>, onSignOut: (() -> Unit)?, onDe
     }
     if (confirm) Confirm(stringResource(R.string.delete_account_ask), stringResource(R.string.delete_account),
         { confirm = false }) { confirm = false; onDeleteAccount() }
+}
+
+private val radii = listOf("200" to R.string.radius_200, "500" to R.string.radius_500, "1000" to R.string.radius_1000)
+
+@SuppressLint("MissingPermission") // lokasi diambil hanya setelah izin dicek
+@Composable
+fun Privacy(zones: List<Zone>, initialDefault: String, onBack: () -> Unit, onDefault: (String) -> Unit,
+            onAdd: (Zone) -> Unit, onRemove: (Zone) -> Unit) {
+    val context = LocalContext.current
+    var visibility by rememberSaveable { mutableStateOf(initialDefault) }
+    var radius by rememberSaveable { mutableStateOf("200") }
+    var message by remember { mutableStateOf<Int?>(null) }
+
+    fun locate() {
+        message = R.string.finding_gps
+        LocationServices.getFusedLocationProviderClient(context)
+            .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+            .addOnSuccessListener { here ->
+                if (here == null || here.accuracy > 100f) message = R.string.location_weak
+                else {
+                    message = null
+                    onAdd(Zone(java.util.UUID.randomUUID().toString(), here.latitude, here.longitude, radius.toInt()))
+                }
+            }
+            .addOnFailureListener { message = R.string.location_weak }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) locate() else message = R.string.denied
+    }
+
+    Page {
+        TextButton(onBack) { Text(stringResource(R.string.back)) }
+        Text(stringResource(R.string.privacy), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.default_visibility), style = MaterialTheme.typography.titleLarge)
+        Choices(visibilities, visibility) { visibility = it; onDefault(it) }
+        Text(stringResource(R.string.zones), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.zones_help, END_RADIUS_M))
+        zones.forEach { zone ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.zone_row, zone.radiusM, zone.lat, zone.lng), Modifier.weight(1f))
+                TextButton({ onRemove(zone) }) { Text(stringResource(R.string.delete)) }
+            }
+        }
+        Choices(radii, radius) { radius = it }
+        message?.let { Text(stringResource(it)) }
+        PrimaryButton(stringResource(R.string.add_zone), {
+            val permission = Manifest.permission.ACCESS_FINE_LOCATION
+            if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) locate()
+            else ask.launch(permission)
+        }, Modifier.fillMaxWidth())
+    }
 }

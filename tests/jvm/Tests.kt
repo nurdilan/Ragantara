@@ -81,7 +81,7 @@ fun main() {
 
     case("F01-H2 masuk lalu unggah aktivitas dan jalur") {
         api.signIn("x@y.id", "12345678"); want(api.userId == "u1" && api.name == "Uji", "sesi salah")
-        seen.clear(); api.upload(act); want(seen.size == 2, "permintaan: $seen")
+        seen.clear(); api.upload(act); want(seen.size == 4, "permintaan: $seen")
     }
     case("F01-E1 daftar yang butuh konfirmasi email tidak membuat sesi") {
         val fresh = Api(Context(dir())); want(!fresh.signUp("n", "n@y.id", "12345678") && fresh.userId == null, "ada sesi") }
@@ -91,5 +91,14 @@ fun main() {
         want(api.userId == null, "masih dianggap masuk, unggah gagal selamanya")
     }
     server.stop(0)
+    case("F08 rute publik: 200 m awal/akhir dan zona disembunyikan") {
+        val line = (0..100).map { Point(it * 1000L, it * 20 * M, 0.0, 0) } // 2 km lurus
+        val open = publicRoute(line, emptyList())
+        want(open.first().lat > 200 * M && open.last().lat < 1800 * M, "ujung masih tampak")
+        val cut = publicRoute(line, listOf(Zone("z", 1000 * M, 0.0, 100)))
+        want(cut.map { it.seg }.distinct().size == 2 && cut.none { it.lat in 901 * M..1099 * M }, "zona bocor")
+        want(publicRoute(line.take(15), emptyList()).isEmpty(), "rute pendek harus hilang")
+        println("  titik tampil: ${open.size} tanpa zona, ${cut.size} dengan zona")
+    }
     println("gagal: $failed")
 }

@@ -1,6 +1,7 @@
 package id.ragantara
 
 import android.content.Context
+import id.ragantara.track.Zone
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -101,7 +102,35 @@ class Api(context: Context) {
         a.points.forEach { points.put(JSONArray().put(it.t).put(it.lat).put(it.lng).put(it.seg)) }
         val track = JSONObject().put("activity_id", a.id).put("user_id", userId).put("points", points)
         authed("POST", "/rest/v1/activity_tracks?on_conflict=activity_id", track.toString(), once)
+        setVisibility(a.id, a.visibility) // baris lama bisa punya nilai sebelum diubah
+        publish(a.id)
     }
+
+    fun setVisibility(id: String, value: String) {
+        val body = JSONObject().put("activity", id).put("value", value)
+        authed("POST", "/rest/v1/rpc/set_visibility", body.toString())
+    }
+
+    /** Server memotong rute untuk dilihat orang lain. null = semua aktivitas. */
+    fun publish(id: String?) {
+        val body = JSONObject()
+        if (id != null) body.put("activity_id", id)
+        authed("POST", "/functions/v1/process-activity", body.toString())
+    }
+
+    fun zones(): List<Zone> {
+        val rows = JSONArray(authed("GET", "/rest/v1/privacy_zones?select=id,lat,lng,radius_m&order=created_at"))
+        return (0 until rows.length()).map { rows.getJSONObject(it) }
+            .map { Zone(it.getString("id"), it.getDouble("lat"), it.getDouble("lng"), it.getInt("radius_m")) }
+    }
+
+    fun addZone(z: Zone) {
+        val row = JSONObject().put("id", z.id).put("user_id", userId).put("lat", z.lat).put("lng", z.lng)
+            .put("radius_m", z.radiusM)
+        authed("POST", "/rest/v1/privacy_zones", row.toString(), "return=minimal")
+    }
+
+    fun deleteZone(id: String) { authed("DELETE", "/rest/v1/privacy_zones?id=eq.$id") }
 
     fun delete(id: String) { authed("DELETE", "/rest/v1/activities?id=eq.$id") }
 
