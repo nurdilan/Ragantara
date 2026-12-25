@@ -54,4 +54,9 @@
     <string name="delete_account">Delete account</string>
     <string name="delete_account_ask">Delete your account and all activities? This can’t be undone.</string>
     <string name="finish_first">Save or discard your recording first.</string>
+    <string name="gps_ready">GPS ready</string>
+    <string name="location_off">Phone location is off.</string>
+    <string name="no_route_warning">No route yet. This activity will be saved without one.</string>
+    <string name="map_credit">OpenFreeMap © OpenMapTiles © OpenStreetMap</string>
+    <string name="map_offline">Map couldn’t load.</string>
 </resources>

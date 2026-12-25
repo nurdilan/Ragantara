@@ -54,4 +54,9 @@
     <string name="delete_account">Hapus akun</string>
     <string name="delete_account_ask">Hapus akun dan semua aktivitas? Tidak bisa dikembalikan.</string>
     <string name="finish_first">Simpan atau buang rekaman dulu.</string>
+    <string name="gps_ready">GPS siap</string>
+    <string name="location_off">Lokasi ponsel mati.</string>
+    <string name="no_route_warning">Rute belum terekam. Aktivitas akan disimpan tanpa rute.</string>
+    <string name="map_credit">OpenFreeMap © OpenMapTiles © OpenStreetMap</string>
+    <string name="map_offline">Peta tidak bisa dimuat.</string>
 </resources>

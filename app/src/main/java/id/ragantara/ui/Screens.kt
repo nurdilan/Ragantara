@@ -6,6 +6,14 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.annotation.SuppressLint
+import android.location.LocationManager
+import android.os.Looper
+import androidx.core.location.LocationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.gms.location.*
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -108,32 +116,84 @@ fun Record(onSave: (Activity) -> Unit) {
         }
         return
     }
-    Page {
-        if (session.phase == Phase.IDLE) Choices(sports, sport) { sport = it }
-        val moving = remember(tick, session) { session.movingMs() }
-        val meters = distance(session.points)
-        StatBlock(stringResource(R.string.time), clock(moving), large = true)
-        StatBlock(stringResource(R.string.distance), km(meters), large = true)
-        StatBlock(stringResource(R.string.pace), pace(moving, meters))
-        if (session.phase == Phase.RECORDING && session.points.isEmpty()) Text(stringResource(R.string.finding_gps))
-        if (denied) {
-            Text(stringResource(R.string.denied))
-            TextButton({
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:${context.packageName}")))
-            }) { Text(stringResource(R.string.open_settings)) }
+
+    // posisi sebelum mulai: untuk peta dan status "GPS siap"
+    var fix by remember { mutableStateOf<android.location.Location?>(null) }
+    var allowed by remember { mutableStateOf(granted()) }
+    var locationOn by remember { mutableStateOf(true) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, session.phase, allowed) {
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) { fix = result.lastLocation }
         }
-        val big = Modifier.fillMaxWidth().height(88.dp)
-        when (session.phase) {
-            Phase.IDLE -> PrimaryButton(stringResource(R.string.start), ::request, big)
-            Phase.RECORDING -> PrimaryButton(stringResource(R.string.pause),
-                { Recorder.pause(); context.stopService(service) }, big)
-            Phase.PAUSED -> {
-                PrimaryButton(stringResource(R.string.resume), ::request, big)
-                OutlinedButton({ finishing = true }, big) { Text(stringResource(R.string.finish)) }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                allowed = granted()
+                locationOn = LocationManagerCompat.isLocationEnabled(
+                    context.getSystemService(LocationManager::class.java))
+                if (allowed && session.phase == Phase.IDLE) listen(client, callback)
+            }
+            if (event == Lifecycle.Event.ON_PAUSE) client.removeLocationUpdates(callback)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); client.removeLocationUpdates(callback) }
+    }
+
+    val moving = remember(tick, session) { session.movingMs() }
+    val meters = distance(session.points)
+    val last = session.points.lastOrNull()
+    val here = if (session.phase == Phase.IDLE) fix?.let { it.latitude to it.longitude }
+               else last?.let { it.lat to it.lng }
+    Column(Modifier.fillMaxSize()) {
+        RouteMap(session.points, here, follow = true, Modifier.fillMaxWidth().weight(1f)) {
+            RouteShape(session.points)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (session.phase == Phase.IDLE) {
+                Choices(sports, sport) { sport = it }
+                if (!locationOn) {
+                    Text(stringResource(R.string.location_off))
+                    TextButton({ context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
+                        Text(stringResource(R.string.open_settings))
+                    }
+                } else if (allowed) {
+                    val good = fix?.let { it.hasAccuracy() && it.accuracy <= 30f } == true
+                    Text(stringResource(if (good) R.string.gps_ready else R.string.finding_gps))
+                }
+            }
+            StatBlock(stringResource(R.string.time), clock(moving), large = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                StatBlock(stringResource(R.string.distance), km(meters))
+                StatBlock(stringResource(R.string.pace), pace(moving, meters))
+            }
+            if (session.phase == Phase.RECORDING && session.points.isEmpty()) Text(stringResource(R.string.finding_gps))
+            if (denied) {
+                Text(stringResource(R.string.denied))
+                TextButton({
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}")))
+                }) { Text(stringResource(R.string.open_settings)) }
+            }
+            val big = Modifier.fillMaxWidth().height(72.dp)
+            when (session.phase) {
+                Phase.IDLE -> PrimaryButton(stringResource(R.string.start), ::request, big)
+                Phase.RECORDING -> PrimaryButton(stringResource(R.string.pause),
+                    { Recorder.pause(); context.stopService(service) }, big)
+                Phase.PAUSED -> {
+                    PrimaryButton(stringResource(R.string.resume), ::request, big)
+                    OutlinedButton({ finishing = true }, big) { Text(stringResource(R.string.finish)) }
+                }
             }
         }
     }
+}
+
+@SuppressLint("MissingPermission") // dipanggil hanya bila izin sudah ada
+private fun listen(client: FusedLocationProviderClient, callback: LocationCallback) {
+    val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000).build()
+    client.requestLocationUpdates(request, callback, Looper.getMainLooper())
 }
 
 @Composable
@@ -145,6 +205,7 @@ private fun SaveForm(s: Session, onBack: () -> Unit, onDiscard: () -> Unit, onSa
     var confirm by rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onBack)
     Page {
+        if (s.points.size < 2) Text(stringResource(R.string.no_route_warning), color = MaterialTheme.colorScheme.error)
         OutlinedTextField(title, { title = it.take(120) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) })
         OutlinedTextField(description, { description = it.take(2000) }, Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.description)) }, minLines = 3)
@@ -173,7 +234,8 @@ fun Detail(a: Activity, onBack: () -> Unit, onDelete: () -> Unit) {
         TextButton(onBack) { Text(stringResource(R.string.back)) }
         Text(a.title, style = MaterialTheme.typography.headlineMedium)
         if (a.description.isNotEmpty()) Text(a.description)
-        RouteShape(a.points)
+        if (a.points.size < 2) Text(stringResource(R.string.no_route))
+        else RouteMap(a.points, null, follow = false, Modifier.fillMaxWidth().height(280.dp)) { RouteShape(a.points) }
         StatBlock(stringResource(R.string.distance), km(a.distanceM), large = true)
         StatBlock(stringResource(R.string.time), clock(a.movingMs))
         StatBlock(stringResource(R.string.pace), pace(a.movingMs, a.distanceM))
@@ -182,12 +244,12 @@ fun Detail(a: Activity, onBack: () -> Unit, onDelete: () -> Unit) {
     if (confirm) Confirm(stringResource(R.string.delete_ask), stringResource(R.string.delete), { confirm = false }, onDelete)
 }
 
-/** Bentuk rute tanpa peta dasar; MapLibre menyusul. */
+/** Bentuk rute tanpa peta dasar, dipakai saat peta tidak bisa dimuat. */
 @Composable
 private fun RouteShape(points: List<Point>) {
-    if (points.size < 2) { Text(stringResource(R.string.no_route)); return }
+    if (points.size < 2) return
     val color = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().height(240.dp)) {
+    Canvas(Modifier.fillMaxSize()) {
         val k = cos(Math.toRadians(points[0].lat))
         val xs = points.map { it.lng * k }
         val ys = points.map { it.lat }
