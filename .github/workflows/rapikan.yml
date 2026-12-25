@@ -1,0 +1,25 @@
+name: Rapikan file
+on: [workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  rapikan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mv build.gradle.kts app/build.gradle.kts
+          cp -r src/. app/src/
+          rm -r src
+          cat > build.gradle.kts <<'GRADLE'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+          }
+          GRADLE
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -A
+          git commit -m "Pindahkan file ke folder app"
+          git push
