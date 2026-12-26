@@ -47,7 +47,7 @@ private val sports = listOf("run" to R.string.run, "ride" to R.string.ride, "wal
 private val visibilities = listOf("followers" to R.string.followers, "everyone" to R.string.everyone, "only_me" to R.string.only_me)
 
 @Composable
-private fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
+internal fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
 
@@ -228,7 +228,8 @@ private fun Confirm(text: String, action: String, onCancel: () -> Unit, onYes: (
     dismissButton = { TextButton(onCancel) { Text(stringResource(R.string.cancel)) } })
 
 @Composable
-fun Detail(a: Activity, zones: List<Zone>, onBack: () -> Unit, onVisibility: (String) -> Unit, onDelete: () -> Unit) {
+fun Detail(a: Activity, zones: List<Zone>, onBack: () -> Unit, onVisibility: (String) -> Unit,
+           social: @Composable () -> Unit, onDelete: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     var asOthers by rememberSaveable { mutableStateOf(false) }
     val shown = remember(a.points, zones, asOthers) { if (asOthers) publicRoute(a.points, zones) else a.points }
@@ -246,6 +247,7 @@ fun Detail(a: Activity, zones: List<Zone>, onBack: () -> Unit, onVisibility: (St
         StatBlock(stringResource(R.string.distance), km(a.distanceM), large = true)
         StatBlock(stringResource(R.string.time), clock(a.movingMs))
         StatBlock(stringResource(R.string.pace), pace(a.movingMs, a.distanceM))
+        social()
         TextButton({ confirm = true }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
     }
     if (confirm) Confirm(stringResource(R.string.delete_ask), stringResource(R.string.delete), { confirm = false }, onDelete)
@@ -253,7 +255,7 @@ fun Detail(a: Activity, zones: List<Zone>, onBack: () -> Unit, onVisibility: (St
 
 /** Bentuk rute tanpa peta dasar, dipakai saat peta tidak bisa dimuat. */
 @Composable
-private fun RouteShape(points: List<Point>) {
+internal fun RouteShape(points: List<Point>) {
     if (points.size < 2) return
     val color = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxSize()) {

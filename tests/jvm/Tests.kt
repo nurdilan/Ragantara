@@ -67,6 +67,8 @@ fun main() {
             "grant_type=password" in path -> 200 to session
             "grant_type=refresh_token" in path -> 400 to """{"error":"invalid_grant"}"""
             path.startsWith("/rest") && expired -> 401 to "{}"
+            "follows?select=followee_id" in path -> 200 to """[{"followee_id":"u9","status":"accepted"},{"followee_id":"u8","status":"pending"}]"""
+            "activities?select=" in path -> 200 to """[{"id":"a1","user_id":"u9","title":"Pagi","description":null,"started_at":"2026-12-25T05:46:15.511296+00:00","moving_s":60,"distance_m":250,"public_polyline":null,"profiles":{"name":"Budi"}}]"""
             "signup" in path -> 200 to """{"id":"u2"}"""
             else -> 201 to ""
         }
@@ -85,6 +87,17 @@ fun main() {
     }
     case("F01-E1 daftar yang butuh konfirmasi email tidak membuat sesi") {
         val fresh = Api(Context(dir())); want(!fresh.signUp("n", "n@y.id", "12345678") && fresh.userId == null, "ada sesi") }
+    case("F03-H1 feed teman hanya meminta yang sudah diikuti") {
+        seen.clear(); val f = api.friendFeed().single()
+        want(f.name == "Budi" && f.route == "" && f.description == "" && f.movingMs == 60_000L, "hasil $f")
+        want(seen.last().contains("user_id=in.(u9)&"), "permintaan: ${seen.last()}")
+    }
+    case("F03-E1 rute dari server terbaca (2 segmen)") {
+        val p = decodeRoute("_p~iF~ps|U_ulLnnqC_mqNvxq`@ _p~iF~ps|U_ulLnnqC")
+        want(p.size == 5 && p.map { it.seg } == listOf(0, 0, 0, 1, 1), "titik $p")
+        want(p[2].lat == 43.252 && p[2].lng == -126.453, "koordinat ${p[2]}")
+        want(decodeRoute("").isEmpty(), "kosong")
+    }
     case("F01-N1 sesi kedaluwarsa: pengguna dikeluarkan supaya bisa masuk lagi") {
         expired = true
         want(runCatching { api.upload(act) }.isFailure, "harus gagal")

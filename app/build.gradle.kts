@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "id.ragantara"
     compileSdk = 35
-    defaultConfig { applicationId = "id.ragantara"; minSdk = 26; targetSdk = 35; versionCode = 3; versionName = "0.4"
+    defaultConfig { applicationId = "id.ragantara"; minSdk = 26; targetSdk = 35; versionCode = 4; versionName = "0.5"
         fun setting(n: String, d: String) = "\"" + (System.getenv(n)?.takeIf { it.isNotBlank() } ?: project.findProperty(n) as String? ?: d) + "\""
         buildConfigField("String", "SUPABASE_URL", setting("SUPABASE_URL", "https://eajkgujawodzfkuszoip.supabase.co"))
         buildConfigField("String", "SUPABASE_KEY", setting("SUPABASE_KEY", ""))

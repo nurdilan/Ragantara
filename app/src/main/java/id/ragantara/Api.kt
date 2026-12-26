@@ -70,7 +70,7 @@ class Api(context: Context) {
     fun signOut() { prefs.edit().clear().apply() }
 
     @Synchronized
-    private fun authed(method: String, path: String, body: String? = null, prefer: String? = null): String {
+    internal fun authed(method: String, path: String, body: String? = null, prefer: String? = null): String {
         return try {
             send(method, path, body, prefs.getString("access", null), prefer)
         } catch (e: ApiError) {

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package id.ragantara.ui
 
 import androidx.activity.compose.BackHandler
@@ -14,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import android.content.Context
 import id.ragantara.Api
 import id.ragantara.ApiError
+import id.ragantara.Friend
 import id.ragantara.track.Phase
 import id.ragantara.track.Recorder
 import id.ragantara.track.Zone
@@ -36,6 +39,9 @@ fun App(context: Context, api: Api) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
     var privacy by rememberSaveable { mutableStateOf(false) }
+    var friends by rememberSaveable { mutableStateOf(false) }
+    var people by rememberSaveable { mutableStateOf(false) }
+    var friend by remember(owner) { mutableStateOf<Friend?>(null) }
     var zones by remember(owner) { mutableStateOf(store.zones) }
     var error by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
@@ -72,7 +78,7 @@ fun App(context: Context, api: Api) {
     Scaffold(bottomBar = {
         if (name != null) NavigationBar {
             tabs.forEachIndexed { i, (label, icon) ->
-                NavigationBarItem(selected = tab == i, onClick = { tab = i; openId = null; privacy = false },
+                NavigationBarItem(selected = tab == i, onClick = { tab = i; openId = null; privacy = false; friend = null; people = false },
                     icon = { Icon(icon, null) }, label = { Text(stringResource(label)) })
             }
         }
@@ -94,13 +100,31 @@ fun App(context: Context, api: Api) {
                         network(R.string.privacy_failed, {
                             if (api.configured && store.synced(open.id)) api.setVisibility(open.id, value)
                         }) { store.save(open.copy(visibility = value)); version++ }
+                    }, social = {
+                        if (api.configured && store.synced(open.id)) SocialBlock(api, open.id, mine = true)
                     }) {
                         network(R.string.delete_failed, { if (api.configured) api.delete(open.id) }) {
                             store.delete(open.id); openId = null; version++
                         }
                     }
                 }
-                tab == 0 -> Feed(activities, onRecord = { tab = 2 }) { openId = it }
+                tab == 0 && api.configured && friend != null -> {
+                    BackHandler { friend = null }
+                    FriendDetail(api, friend!!) { friend = null }
+                }
+                tab == 0 && api.configured && people -> {
+                    BackHandler { people = false }
+                    People(api) { people = false }
+                }
+                tab == 0 -> Column {
+                    if (api.configured) Row(Modifier.padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!friends, { friends = false }, { Text(stringResource(R.string.mine)) })
+                        FilterChip(friends, { friends = true }, { Text(stringResource(R.string.friends)) })
+                    }
+                    if (api.configured && friends) FriendFeed(api, onOpen = { friend = it }) { people = true }
+                    else Feed(activities, onRecord = { tab = 2 }) { openId = it }
+                }
                 tab == 2 -> Record(store.defaultVisibility) { a -> store.save(a); version++; openId = a.id; tab = 0; sync() }
                 tab == 4 && privacy -> {
                     BackHandler { privacy = false }
