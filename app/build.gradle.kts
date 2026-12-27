@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "id.ragantara"
     compileSdk = 35
-    defaultConfig { applicationId = "id.ragantara"; minSdk = 26; targetSdk = 35; versionCode = 4; versionName = "0.5"
+    defaultConfig { applicationId = "id.ragantara"; minSdk = 26; targetSdk = 35; versionCode = 5; versionName = "0.6"
         fun setting(n: String, d: String) = "\"" + (System.getenv(n)?.takeIf { it.isNotBlank() } ?: project.findProperty(n) as String? ?: d) + "\""
         buildConfigField("String", "SUPABASE_URL", setting("SUPABASE_URL", "https://eajkgujawodzfkuszoip.supabase.co"))
         buildConfigField("String", "SUPABASE_KEY", setting("SUPABASE_KEY", ""))
@@ -24,4 +24,5 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.maplibre.gl:android-sdk:11.8.2")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 }

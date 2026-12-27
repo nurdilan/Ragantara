@@ -17,7 +17,8 @@ class RecordService : Service() {
     private var listening = false
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            result.locations.forEach { Recorder.add(it.time, it.latitude, it.longitude, it.accuracy) }
+            result.locations.forEach { Recorder.add(it.time, it.latitude, it.longitude, it.accuracy,
+                if (it.hasAltitude()) it.altitude else Double.NaN) }
         }
     }
 

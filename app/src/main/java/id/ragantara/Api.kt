@@ -2,6 +2,7 @@ package id.ragantara
 
 import android.content.Context
 import id.ragantara.track.Zone
+import id.ragantara.track.elevationGain
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -69,8 +70,11 @@ class Api(context: Context) {
 
     fun signOut() { prefs.edit().clear().apply() }
 
-    @Synchronized
-    internal fun authed(method: String, path: String, body: String? = null, prefer: String? = null): String {
+    // kunci bersama: layar dan SyncWorker tidak boleh menukar refresh token bersamaan
+    internal fun authed(method: String, path: String, body: String? = null, prefer: String? = null): String =
+        synchronized(Api::class.java) { attempt(method, path, body, prefer) }
+
+    private fun attempt(method: String, path: String, body: String?, prefer: String?): String {
         return try {
             send(method, path, body, prefs.getString("access", null), prefer)
         } catch (e: ApiError) {
@@ -87,23 +91,51 @@ class Api(context: Context) {
     }
 
     /** Aman diulang: baris yang sudah ada diabaikan. */
-    fun upload(a: Activity) {
+    fun upload(a: Activity, owner: String = userId ?: throw ApiError(401, "keluar")) {
         val once = "resolution=ignore-duplicates,return=minimal"
         val row = JSONObject()
-            .put("id", a.id).put("user_id", userId).put("sport", a.sport).put("title", a.title)
+            .put("id", a.id).put("user_id", owner).put("sport", a.sport).put("title", a.title)
             .put("description", a.description).put("visibility", a.visibility)
             .put("started_at", Instant.ofEpochMilli(a.startedAt).toString())
             .put("timezone", java.util.TimeZone.getDefault().id)
             .put("moving_s", a.movingMs / 1000)
             .put("elapsed_s", maxOf(a.movingMs, a.elapsedMs) / 1000)
             .put("distance_m", a.distanceM.toInt())
+            .put("elevation_gain_m", elevationGain(a.points).toInt())
         authed("POST", "/rest/v1/activities?on_conflict=id", row.toString(), once)
         val points = JSONArray()
-        a.points.forEach { points.put(JSONArray().put(it.t).put(it.lat).put(it.lng).put(it.seg)) }
-        val track = JSONObject().put("activity_id", a.id).put("user_id", userId).put("points", points)
+        a.points.forEach {
+            val point = JSONArray().put(it.t).put(it.lat).put(it.lng).put(it.seg)
+            if (it.alt.isFinite()) point.put(it.alt)
+            points.put(point)
+        }
+        val track = JSONObject().put("activity_id", a.id).put("user_id", owner).put("points", points)
         authed("POST", "/rest/v1/activity_tracks?on_conflict=activity_id", track.toString(), once)
         setVisibility(a.id, a.visibility) // baris lama bisa punya nilai sebelum diubah
+        edit(a.id, a.title, a.description)
         publish(a.id)
+    }
+
+    fun edit(id: String, title: String, description: String) {
+        val body = JSONObject().put("activity", id).put("new_title", title).put("new_description", description)
+        authed("POST", "/rest/v1/rpc/update_activity", body.toString())
+    }
+
+    /** Minta email berisi kode pemulihan. */
+    fun recover(email: String) {
+        send("POST", "/auth/v1/recover", JSONObject().put("email", email).toString(), null, null)
+    }
+
+    fun resetPassword(email: String, code: String, password: String) {
+        val body = JSONObject().put("type", "recovery").put("email", email).put("token", code)
+        val session = JSONObject(send("POST", "/auth/v1/verify", body.toString(), null, null))
+        send("PUT", "/auth/v1/user", JSONObject().put("password", password).toString(),
+            session.getString("access_token"), null)
+        keep(session)
+    }
+
+    fun changePassword(password: String) {
+        authed("PUT", "/auth/v1/user", JSONObject().put("password", password).toString())
     }
 
     fun setVisibility(id: String, value: String) {

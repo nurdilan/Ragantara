@@ -10,6 +10,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import id.ragantara.SyncWorker
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
@@ -69,6 +73,13 @@ fun App(context: Context, api: Api) {
         network(R.string.privacy_failed, { fresh = api.zones(); api.publish(null) }) { zones = fresh; store.zones = fresh }
     }
     LaunchedEffect(owner) { sync(); loadZones() }
+    // muat ulang saat kembali ke app: SyncWorker mungkin sudah mengirim
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) version++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     val tabs = listOf(
         R.string.home to Icons.Filled.Home, R.string.maps to Icons.Filled.Place,
@@ -102,6 +113,10 @@ fun App(context: Context, api: Api) {
                         }) { store.save(open.copy(visibility = value)); version++ }
                     }, social = {
                         if (api.configured && store.synced(open.id)) SocialBlock(api, open.id, mine = true)
+                    }, onEdit = { title, description ->
+                        network(R.string.edit_failed, {
+                            if (api.configured && store.synced(open.id)) api.edit(open.id, title, description)
+                        }) { store.save(open.copy(title = title, description = description)); version++ }
                     }) {
                         network(R.string.delete_failed, { if (api.configured) api.delete(open.id) }) {
                             store.delete(open.id); openId = null; version++
@@ -125,7 +140,7 @@ fun App(context: Context, api: Api) {
                     if (api.configured && friends) FriendFeed(api, onOpen = { friend = it }) { people = true }
                     else Feed(activities, onRecord = { tab = 2 }) { openId = it }
                 }
-                tab == 2 -> Record(store.defaultVisibility) { a -> store.save(a); version++; openId = a.id; tab = 0; sync() }
+                tab == 2 -> Record(store.defaultVisibility) { a -> store.save(a); version++; openId = a.id; tab = 0; if (api.configured) SyncWorker.enqueue(context) }
                 tab == 4 && privacy -> {
                     BackHandler { privacy = false }
                     Privacy(zones, store.defaultVisibility, onBack = { privacy = false },
@@ -141,7 +156,11 @@ fun App(context: Context, api: Api) {
                             }) { zones = zones - zone; store.zones = zones }
                         })
                 }
-                tab == 4 -> You(name!!, activities, onPrivacy = { privacy = true },
+                tab == 4 -> You(name!!, activities, onOpen = { openId = it },
+                    onPassword = if (api.configured) ({ value ->
+                        network(R.string.password_failed, { api.changePassword(value) }) {}
+                    }) else null,
+                    onPrivacy = { privacy = true },
                     onSignOut = if (api.configured) ({
                         // rekaman yang belum disimpan tidak boleh terbawa ke akun lain
                         if (Recorder.state.value.phase != Phase.IDLE) error = R.string.finish_first
@@ -177,6 +196,7 @@ private fun SignIn(api: Api, onSignedIn: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var forgot by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val valid = email.contains('@') && password.length >= 8 && (!register || name.isNotBlank())
 
@@ -196,6 +216,10 @@ private fun SignIn(api: Api, onSignedIn: () -> Unit) {
         }
     }
 
+    if (forgot) {
+        Forgot(api, email, onBack = { forgot = false }, onDone = onSignedIn)
+        return
+    }
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("RAGANTARA", style = MaterialTheme.typography.headlineMedium)
         if (register) OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth(),
@@ -210,8 +234,53 @@ private fun SignIn(api: Api, onSignedIn: () -> Unit) {
         message?.let { Text(stringResource(it)) }
         PrimaryButton(stringResource(if (register) R.string.sign_up else R.string.sign_in), ::submit,
             Modifier.fillMaxWidth(), enabled = valid, loading = busy)
+        if (!register) TextButton({ forgot = true }) { Text(stringResource(R.string.forgot)) }
         TextButton({ register = !register; message = null }) {
             Text(stringResource(if (register) R.string.have_account else R.string.no_account))
         }
+    }
+}
+
+@Composable
+private fun Forgot(api: Api, initial: String, onBack: () -> Unit, onDone: () -> Unit) {
+    var email by rememberSaveable { mutableStateOf(initial) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun run(block: () -> Unit, done: () -> Unit) {
+        busy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching(block).isSuccess }
+            busy = false
+            failed = !ok
+            if (ok) done()
+        }
+    }
+
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(stringResource(R.string.forgot), style = MaterialTheme.typography.headlineMedium)
+        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+        if (sent) {
+            Text(stringResource(R.string.code_sent))
+            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(10) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.code)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.new_password)) }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation())
+            PrimaryButton(stringResource(R.string.save), { run({ api.resetPassword(email.trim(), code, password) }, onDone) },
+                Modifier.fillMaxWidth(), enabled = code.length >= 6 && password.length >= 8, loading = busy)
+        }
+        if (failed) Text(stringResource(R.string.reset_failed))
+        TextButton({ run({ api.recover(email.trim()) }) { sent = true } }, enabled = email.contains('@') && !busy) {
+            Text(stringResource(R.string.send_code))
+        }
+        TextButton(onBack) { Text(stringResource(R.string.back)) }
     }
 }

@@ -83,7 +83,7 @@ fun main() {
 
     case("F01-H2 masuk lalu unggah aktivitas dan jalur") {
         api.signIn("x@y.id", "12345678"); want(api.userId == "u1" && api.name == "Uji", "sesi salah")
-        seen.clear(); api.upload(act); want(seen.size == 4, "permintaan: $seen")
+        seen.clear(); api.upload(act); want(seen.size == 5, "permintaan: $seen")
     }
     case("F01-E1 daftar yang butuh konfirmasi email tidak membuat sesi") {
         val fresh = Api(Context(dir())); want(!fresh.signUp("n", "n@y.id", "12345678") && fresh.userId == null, "ada sesi") }
@@ -97,6 +97,13 @@ fun main() {
         want(p.size == 5 && p.map { it.seg } == listOf(0, 0, 0, 1, 1), "titik $p")
         want(p[2].lat == 43.252 && p[2].lng == -126.453, "koordinat ${p[2]}")
         want(decodeRoute("").isEmpty(), "kosong")
+    }
+    case("F02-E9 elevasi: derau diabaikan, tanjakan dihitung, format lama terbaca") {
+        fun at(alts: List<Double>) = alts.mapIndexed { i, a -> Point(i.toLong(), 0.0, 0.0, 0, a) }
+        want(elevationGain(at(List(100) { 50.0 + if (it % 2 == 0) 3.0 else -3.0 })) == 0.0, "derau terhitung")
+        want(elevationGain(at((0..30).map { it.toDouble() })) in 22.0..30.0, "tanjakan 30 m")
+        val p = Point(1, 2.0, 3.0, 0, 12.5); want(decode(encode(p)) == p, "bolak-balik")
+        want(decode("1,2.0,3.0,0") == Point(1, 2.0, 3.0, 0), "format lama")
     }
     case("F01-N1 sesi kedaluwarsa: pengguna dikeluarkan supaya bisa masuk lagi") {
         expired = true

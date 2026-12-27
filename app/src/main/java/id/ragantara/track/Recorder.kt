@@ -53,11 +53,11 @@ object Recorder {
             seg = (it.points.lastOrNull()?.seg ?: -1) + 1)
     }
 
-    fun add(t: Long, lat: Double, lng: Double, accuracy: Float) {
+    fun add(t: Long, lat: Double, lng: Double, accuracy: Float, alt: Double = Double.NaN) {
         val s = state.value
         if (s.phase != Phase.RECORDING) return
         val last = s.points.lastOrNull()
-        val p = Point(t, lat, lng, s.seg)
+        val p = Point(t, lat, lng, s.seg, alt)
         if (!accept(last, p, accuracy)) return
         file?.appendText(encode(p) + "\n")
         state.update { it.copy(points = it.points + p) }

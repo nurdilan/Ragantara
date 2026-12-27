@@ -2,7 +2,7 @@ package id.ragantara.track
 
 import kotlin.math.*
 
-data class Point(val t: Long, val lat: Double, val lng: Double, val seg: Int)
+data class Point(val t: Long, val lat: Double, val lng: Double, val seg: Int, val alt: Double = Double.NaN)
 
 fun meters(a: Point, b: Point): Double {
     val dLat = Math.toRadians(b.lat - a.lat)
@@ -43,12 +43,25 @@ fun pace(ms: Long, m: Double): String {
     return "%d:%02d /km".format(s / 60, s % 60)
 }
 
-fun encode(p: Point) = "${p.t},${p.lat},${p.lng},${p.seg}"
+fun encode(p: Point) = "${p.t},${p.lat},${p.lng},${p.seg}" + if (p.alt.isFinite()) ",${p.alt}" else ""
 
 /** Baris rusak (mis. app mati saat menulis) dilewati. */
 fun decode(line: String): Point? {
     val f = line.split(',')
-    if (f.size != 4) return null
+    if (f.size !in 4..5) return null
     return Point(f[0].toLongOrNull() ?: return null, f[1].toDoubleOrNull() ?: return null,
-        f[2].toDoubleOrNull() ?: return null, f[3].toIntOrNull() ?: return null)
+        f[2].toDoubleOrNull() ?: return null, f[3].toIntOrNull() ?: return null,
+        f.getOrNull(4)?.toDoubleOrNull() ?: Double.NaN)
 }
+
+/** Total naik dalam meter. Ketinggian GPS berisik, jadi naik-turun di bawah ambang diabaikan. */
+fun elevationGain(points: List<Point>, threshold: Double = 8.0): Double =
+    points.filter { it.alt.isFinite() }.groupBy { it.seg }.values.sumOf { segment ->
+        var base = segment.first().alt
+        var gain = 0.0
+        for (p in segment) {
+            if (p.alt - base >= threshold) { gain += p.alt - base; base = p.alt }
+            else if (base - p.alt >= threshold) base = p.alt
+        }
+        gain
+    }

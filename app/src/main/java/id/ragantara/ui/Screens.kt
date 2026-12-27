@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import id.ragantara.Activity
@@ -229,14 +230,32 @@ private fun Confirm(text: String, action: String, onCancel: () -> Unit, onYes: (
 
 @Composable
 fun Detail(a: Activity, zones: List<Zone>, onBack: () -> Unit, onVisibility: (String) -> Unit,
-           social: @Composable () -> Unit, onDelete: () -> Unit) {
+           social: @Composable () -> Unit, onEdit: (String, String) -> Unit, onDelete: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     var asOthers by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var title by rememberSaveable(a.id) { mutableStateOf(a.title) }
+    var description by rememberSaveable(a.id) { mutableStateOf(a.description) }
     val shown = remember(a.points, zones, asOthers) { if (asOthers) publicRoute(a.points, zones) else a.points }
     Page {
         TextButton(onBack) { Text(stringResource(R.string.back)) }
-        Text(a.title, style = MaterialTheme.typography.headlineMedium)
-        if (a.description.isNotEmpty()) Text(a.description)
+        if (editing) {
+            OutlinedTextField(title, { title = it.take(120) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.title)) })
+            OutlinedTextField(description, { description = it.take(2000) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.description)) }, minLines = 3)
+            PrimaryButton(stringResource(R.string.save), { editing = false; onEdit(title.trim(), description.trim()) },
+                Modifier.fillMaxWidth(), enabled = title.isNotBlank())
+            TextButton({ editing = false; title = a.title; description = a.description }) {
+                Text(stringResource(R.string.cancel))
+            }
+        } else {
+            Text(a.title, style = MaterialTheme.typography.headlineMedium)
+            if (a.description.isNotEmpty()) Text(a.description)
+            TextButton({ title = a.title; description = a.description; editing = true }) {
+                Text(stringResource(R.string.edit))
+            }
+        }
         if (shown.size < 2) Text(stringResource(if (asOthers) R.string.route_hidden else R.string.no_route))
         else key(asOthers) {
             RouteMap(shown, null, follow = false, Modifier.fillMaxWidth().height(280.dp)) { RouteShape(shown) }
@@ -247,6 +266,8 @@ fun Detail(a: Activity, zones: List<Zone>, onBack: () -> Unit, onVisibility: (St
         StatBlock(stringResource(R.string.distance), km(a.distanceM), large = true)
         StatBlock(stringResource(R.string.time), clock(a.movingMs))
         StatBlock(stringResource(R.string.pace), pace(a.movingMs, a.distanceM))
+        StatBlock(stringResource(R.string.elevation),
+            if (a.points.any { it.alt.isFinite() }) "${elevationGain(a.points).toInt()} m" else "--")
         social()
         TextButton({ confirm = true }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
     }
@@ -273,14 +294,40 @@ internal fun RouteShape(points: List<Point>) {
 }
 
 @Composable
-fun You(name: String, activities: List<Activity>, onPrivacy: () -> Unit, onSignOut: (() -> Unit)?, onDeleteAccount: () -> Unit) {
+fun You(name: String, activities: List<Activity>, onOpen: (String) -> Unit, onPassword: ((String) -> Unit)?,
+        onPrivacy: () -> Unit, onSignOut: (() -> Unit)?, onDeleteAccount: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
+    var password by remember { mutableStateOf<String?>(null) }
+    val weekAgo = System.currentTimeMillis() - 7 * 24 * 3_600_000L
+    val week = activities.filter { it.startedAt >= weekAgo }
     Page {
         Text(name, style = MaterialTheme.typography.headlineMedium)
         StatBlock(stringResource(R.string.count), activities.size.toString())
         StatBlock(stringResource(R.string.distance), km(activities.sumOf { it.distanceM }), large = true)
+        StatBlock(stringResource(R.string.last_7_days),
+            "${km(week.sumOf { it.distanceM })} · ${clock(week.sumOf { it.movingMs })}")
+        Text(stringResource(R.string.history), style = MaterialTheme.typography.titleLarge)
+        if (activities.isEmpty()) Text(stringResource(R.string.empty_title))
+        activities.take(50).forEach { a ->
+            Column(Modifier.fillMaxWidth().clickable { onOpen(a.id) }.padding(vertical = 8.dp)) {
+                Text(a.title)
+                Text("${DateFormat.getDateInstance().format(Date(a.startedAt))} · ${km(a.distanceM)}",
+                    style = MaterialTheme.typography.labelMedium)
+            }
+            HorizontalDivider()
+        }
         OutlinedButton(onPrivacy) { Text(stringResource(R.string.privacy)) }
         if (onSignOut != null) {
+            if (onPassword != null) {
+                if (password == null) TextButton({ password = "" }) { Text(stringResource(R.string.change_password)) }
+                password?.let { value ->
+                    OutlinedTextField(value, { password = it }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(R.string.new_password)) },
+                        visualTransformation = PasswordVisualTransformation())
+                    PrimaryButton(stringResource(R.string.save), { onPassword(value); password = null },
+                        enabled = value.length >= 8)
+                }
+            }
             TextButton(onSignOut) { Text(stringResource(R.string.sign_out)) }
             TextButton({ confirm = true }) {
                 Text(stringResource(R.string.delete_account), color = MaterialTheme.colorScheme.error)

@@ -100,4 +100,17 @@
     <string name="private_account">Private account (approve followers)</string>
     <string name="blocked">Blocked</string>
     <string name="unblock">Unblock</string>
+    <string name="edit">Edit</string>
+    <string name="edit_failed">Changes not saved. Try again when online.</string>
+    <string name="elevation">Elevation gain</string>
+    <string name="last_7_days">Last 7 days</string>
+    <string name="history">History</string>
+    <string name="change_password">Change password</string>
+    <string name="new_password">New password (8+ characters)</string>
+    <string name="password_failed">Password not changed. Try again.</string>
+    <string name="forgot">Forgot password?</string>
+    <string name="send_code">Email me a code</string>
+    <string name="code_sent">If that email is registered, a code is on its way.</string>
+    <string name="code">Code from the email</string>
+    <string name="reset_failed">That didn’t work. Check email, code and connection.</string>
 </resources>

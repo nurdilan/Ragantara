@@ -100,4 +100,17 @@
     <string name="private_account">Akun privat (pengikut harus disetujui)</string>
     <string name="blocked">Diblokir</string>
     <string name="unblock">Buka blokir</string>
+    <string name="edit">Ubah</string>
+    <string name="edit_failed">Perubahan belum tersimpan. Coba lagi saat online.</string>
+    <string name="elevation">Elevasi naik</string>
+    <string name="last_7_days">7 hari terakhir</string>
+    <string name="history">Riwayat</string>
+    <string name="change_password">Ganti sandi</string>
+    <string name="new_password">Sandi baru (min. 8 karakter)</string>
+    <string name="password_failed">Sandi belum berubah. Coba lagi.</string>
+    <string name="forgot">Lupa sandi?</string>
+    <string name="send_code">Kirim kode ke email</string>
+    <string name="code_sent">Jika email terdaftar, kodenya sedang dikirim.</string>
+    <string name="code">Kode dari email</string>
+    <string name="reset_failed">Gagal. Periksa email, kode, dan sambungan.</string>
 </resources>
